@@ -3,13 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Request a Service | MayankZen Studios | Custom Web, AI & 3D Solutions</title>
-  <meta name="title" content="Request a Service | MayankZen Studios | Custom Web, AI & 3D Solutions">
-  <meta name="description" content="Submit your digital project requirements to MayankZen Studios. Get customized web development, AI automation, and 3D interactive graphics tailored to your budget.">
+  <title>Request a Service | MayankZen Studios</title>
+  <meta name="title" content="Request a Service | MayankZen Studios">
+  <meta name="description" content="Submit your digital project requirements to MayankZen Studios for custom web development, AI automation, and 3D WebGL solutions tailored to your budget.">
   <meta name="keywords" content="Request Service, Web Development Quote, Hire Freelance Developer India, AI Automation Project, MayankZen Studios">
   <meta name="author" content="Mayank Kumar">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <link rel="canonical" href="https://mayankzen.in/request/">
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="https://mayankzen.in/sitemap.xml">
   <meta name="theme-color" content="#0a0e17">
 
   <!-- Open Graph / Facebook -->
@@ -43,6 +44,10 @@
 
   <link rel="stylesheet" href="../style.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script>
+    (function(){var t=localStorage.getItem('mz_theme')||'dark';document.documentElement.setAttribute('data-theme',t);if(t==='light')document.documentElement.classList.add('light-mode');})();
+  </script>
+  <script src="/theme.js"></script>
 
   <!-- JSON-LD Breadcrumb & ContactPage Schema -->
   <script type="application/ld+json">
@@ -101,7 +106,15 @@
       <li><a href="/register/" class="auth-link">Register</a></li>
     </ul>
   </nav>
-  <button class="menu-toggle" id="menuBtn" aria-label="Toggle navigation menu">☰</button>
+  <div class="nav-controls">
+    <button class="theme-toggle-btn" id="themeToggleBtn" aria-label="Toggle light/dark theme" title="Toggle theme">
+      <span class="theme-icon-wrap">
+        <i class="fa-solid fa-sun icon-sun" aria-hidden="true"></i>
+        <i class="fa-solid fa-moon icon-moon" aria-hidden="true"></i>
+      </span>
+    </button>
+    <button class="menu-toggle" id="menuBtn" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="navMenu">☰</button>
+  </div>
 </header>
 
 <main class="service-request" style="margin-top: 130px; margin-bottom: 5rem;">
@@ -673,31 +686,6 @@
       showToast(`Copied ${activeReqId} to clipboard!`, 'info');
     }
   };
-
-  // Mobile Menu Toggle & Auto-Close
-  const menuBtn = document.getElementById('menuBtn');
-  const navMenu = document.getElementById('navMenu');
-  if (menuBtn && navMenu) {
-    menuBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const isExpanded = navMenu.classList.toggle('show');
-      menuBtn.setAttribute('aria-expanded', isExpanded);
-    });
-
-    navMenu.querySelectorAll('a').forEach(link => {
-      link.addEventListener('click', () => {
-        navMenu.classList.remove('show');
-        menuBtn.setAttribute('aria-expanded', 'false');
-      });
-    });
-
-    document.addEventListener('click', (e) => {
-      if (!navMenu.contains(e.target) && !menuBtn.contains(e.target)) {
-        navMenu.classList.remove('show');
-        menuBtn.setAttribute('aria-expanded', 'false');
-      }
-    });
-  }
 </script>
 </body>
 </html>

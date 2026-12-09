@@ -11,7 +11,8 @@ import {
   clearTransporterCache,
   getEmailLogs, 
   loadEnvFile,
-  getSmtpConfig 
+  getSmtpConfig,
+  getExternalBlockStatus 
 } from './emailService.js';
 import { startFirebaseBridge } from './firebase-bridge.js';
 
@@ -51,6 +52,19 @@ app.use((req, res, next) => {
 // Enable JSON body parsing with large limit for file uploads
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+
+// Explicit SEO headers for Google Search Console & crawlers
+app.get('/sitemap.xml', (req, res) => {
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.sendFile(path.join(__dirname, 'sitemap.xml'));
+});
+
+app.get('/robots.txt', (req, res) => {
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.sendFile(path.join(__dirname, 'robots.txt'));
+});
 
 // Serve static assets
 app.use(express.static(__dirname));
@@ -153,6 +167,7 @@ app.get('/api/email/logs', (req, res) => {
 app.get('/api/email/config', (req, res) => {
   try {
     const cfg = getSmtpConfig();
+    const blockStatus = getExternalBlockStatus();
     res.json({
       success: true,
       configured: Boolean(cfg.user && cfg.pass),
@@ -160,7 +175,8 @@ app.get('/api/email/config', (req, res) => {
       port: cfg.port,
       user: cfg.user,
       notificationEmail: cfg.notificationEmail,
-      hasPassword: Boolean(cfg.pass)
+      hasPassword: Boolean(cfg.pass),
+      ...blockStatus
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -184,12 +200,12 @@ app.post('/api/email/test', async (req, res) => {
     };
 
     if (type === 'client') {
-      const result = await sendServiceRequestConfirmationEmail(testRequest);
+      const result = await sendServiceRequestConfirmationEmail(testRequest, { bypassCooldown: true });
       return res.json(result);
     }
 
     // Default: test both admin alert to account@mayankzen.in and optional client test
-    const result = await sendAllProjectSubmissionEmails(testRequest);
+    const result = await sendAllProjectSubmissionEmails(testRequest, { bypassCooldown: true });
     res.json(result);
   } catch (err) {
     console.error('Test email API error:', err);
@@ -208,7 +224,7 @@ app.post('/api/email/resend/:trackingId', async (req, res) => {
     if (!request) {
       return res.status(404).json({ success: false, sentLive: false, message: 'Request not found in database' });
     }
-    const result = await sendAllProjectSubmissionEmails(request);
+    const result = await sendAllProjectSubmissionEmails(request, { bypassCooldown: true });
     res.json(result);
   } catch (err) {
     console.error('Resend email API error:', err);

@@ -106,9 +106,43 @@ function logEmailDispatch(emailData) {
   }
 }
 
-// Transporter cache & pool to avoid connection churn and Zoho rate-limits
+// Transporter cache, in-flight lock, and Zoho external-block circuit breaker
 let cachedTransporter = null;
 let cachedTransporterKey = null;
+let transporterInitPromise = null;
+let externalBlockedUntil = 0;
+const EXTERNAL_BLOCK_COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes
+const ZOHO_UNBLOCK_URL = 'https://mail.zoho.in/UnblockMe';
+
+function isZohoUnblockError(err) {
+  const msg = err?.message || String(err || '');
+  return (
+    msg.includes('550 5.4.6') ||
+    msg.includes('Unusual sending activity detected') ||
+    msg.includes('UnblockMe')
+  );
+}
+
+function sanitizeSmtpError(err) {
+  const raw = err?.message || String(err || '');
+  return raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function isExternalRecipient(recipient, sender) {
+  const rDomain = (recipient || '').split('@')[1]?.toLowerCase().trim();
+  const sDomain = (sender || '').split('@')[1]?.toLowerCase().trim();
+  return Boolean(rDomain && sDomain && rDomain !== sDomain);
+}
+
+export function getExternalBlockStatus() {
+  const now = Date.now();
+  const blocked = externalBlockedUntil > now;
+  return {
+    externalBlocked: blocked,
+    blockedUntil: blocked ? new Date(externalBlockedUntil).toISOString() : null,
+    unblockUrl: blocked ? ZOHO_UNBLOCK_URL : null
+  };
+}
 
 export function clearTransporterCache() {
   if (cachedTransporter && typeof cachedTransporter.close === 'function') {
@@ -116,10 +150,13 @@ export function clearTransporterCache() {
   }
   cachedTransporter = null;
   cachedTransporterKey = null;
+  transporterInitPromise = null;
+  externalBlockedUntil = 0;
 }
 
 /**
- * Builds and verifies an active nodemailer transporter with automatic host & port failover
+ * Builds and verifies an active nodemailer transporter with single-connection rate-limiting
+ * and an in-flight lock so concurrent requests never cause Zoho connection bursts.
  */
 export async function getTransporter() {
   const cfg = getSmtpConfig();
@@ -142,80 +179,83 @@ export async function getTransporter() {
     };
   }
 
-  // Build candidate configurations (ordered by highest likelihood of delivery)
-  const candidateConfigs = [];
-
-  // Primary specified config
-  candidateConfigs.push({
-    host: cfg.host,
-    port: cfg.port,
-    secure: cfg.port === 465
-  });
-
-  // Zoho India endpoints (authoritative for mayankzen.in and .in domains)
-  candidateConfigs.push(
-    { host: 'smtp.zoho.in', port: 465, secure: true },
-    { host: 'smtp.zoho.in', port: 587, secure: false, requireTLS: true },
-    { host: 'smtppro.zoho.in', port: 465, secure: true },
-    { host: 'smtppro.zoho.in', port: 587, secure: false, requireTLS: true },
-    { host: 'smtp.zoho.com', port: 465, secure: true },
-    { host: 'smtp.zoho.com', port: 587, secure: false, requireTLS: true }
-  );
-
-  // De-duplicate configs
-  const seen = new Set();
-  const uniqueConfigs = candidateConfigs.filter(c => {
-    const key = `${c.host}:${c.port}:${c.secure}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-
-  let lastError = null;
-
-  for (const conf of uniqueConfigs) {
-    try {
-      const transporter = nodemailer.createTransport({
-        pool: true,
-        maxConnections: 3,
-        maxMessages: 100,
-        host: conf.host,
-        port: conf.port,
-        secure: conf.secure,
-        requireTLS: conf.requireTLS || false,
-        auth: {
-          user: cfg.user,
-          pass: cfg.pass
-        },
-        tls: {
-          rejectUnauthorized: false
-        },
-        connectionTimeout: 7000,
-        greetingTimeout: 7000
-      });
-
-      await transporter.verify();
-
-      cachedTransporter = transporter;
-      cachedTransporterKey = currentKey;
-
-      return {
-        transporter,
-        host: conf.host,
-        port: conf.port,
-        cfg
-      };
-    } catch (err) {
-      lastError = err;
-      console.warn(`[EmailService] SMTP endpoint ${conf.host}:${conf.port} failed: ${err.message}`);
-    }
+  if (transporterInitPromise) {
+    return transporterInitPromise;
   }
 
-  return {
-    transporter: null,
-    error: lastError ? lastError.message : 'Could not establish connection to any SMTP host',
-    cfg
-  };
+  transporterInitPromise = (async () => {
+    try {
+      const candidateConfigs = [
+        { host: cfg.host, port: cfg.port, secure: cfg.port === 465 },
+        { host: 'smtp.zoho.in', port: 465, secure: true },
+        { host: 'smtp.zoho.in', port: 587, secure: false, requireTLS: true },
+        { host: 'smtppro.zoho.in', port: 465, secure: true },
+        { host: 'smtppro.zoho.in', port: 587, secure: false, requireTLS: true },
+        { host: 'smtp.zoho.com', port: 465, secure: true },
+        { host: 'smtp.zoho.com', port: 587, secure: false, requireTLS: true }
+      ];
+
+      const seen = new Set();
+      const uniqueConfigs = candidateConfigs.filter(c => {
+        const key = `${c.host}:${c.port}:${c.secure}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+
+      let lastError = null;
+
+      for (const conf of uniqueConfigs) {
+        try {
+          const transporter = nodemailer.createTransport({
+            pool: true,
+            maxConnections: 1,
+            maxMessages: 50,
+            rateDelta: 2000,
+            rateLimit: 1,
+            host: conf.host,
+            port: conf.port,
+            secure: conf.secure,
+            requireTLS: conf.requireTLS || false,
+            auth: {
+              user: cfg.user,
+              pass: cfg.pass
+            },
+            tls: {
+              rejectUnauthorized: false
+            },
+            connectionTimeout: 7000,
+            greetingTimeout: 7000
+          });
+
+          await transporter.verify();
+
+          cachedTransporter = transporter;
+          cachedTransporterKey = currentKey;
+
+          return {
+            transporter,
+            host: conf.host,
+            port: conf.port,
+            cfg
+          };
+        } catch (err) {
+          lastError = err;
+          console.warn(`[EmailService] SMTP endpoint ${conf.host}:${conf.port} failed: ${sanitizeSmtpError(err)}`);
+        }
+      }
+
+      return {
+        transporter: null,
+        error: lastError ? sanitizeSmtpError(lastError) : 'Could not establish connection to any SMTP host',
+        cfg
+      };
+    } finally {
+      transporterInitPromise = null;
+    }
+  })();
+
+  return transporterInitPromise;
 }
 
 /**
@@ -457,11 +497,16 @@ Reply Direct: mailto:${clientEmail}?subject=Re:%20MayankZen%20Project%20Request%
       console.warn(`[EmailService] SMTP transporter unavailable for admin alert: ${deliveryError}`);
     }
   } catch (err) {
-    deliveryError = err.message;
-    if (err.message.includes('Unusual sending activity detected') || err.message.includes('UnblockMe')) {
+    deliveryError = sanitizeSmtpError(err);
+    if (isZohoUnblockError(err)) {
       unblockRequired = true;
+      if (isExternalRecipient(recipient, cfg.user)) {
+        externalBlockedUntil = Date.now() + EXTERNAL_BLOCK_COOLDOWN_MS;
+      }
+      console.warn(`[EmailService] Zoho outbound unblock required for admin alert (${recipient}): visit ${ZOHO_UNBLOCK_URL}`);
+    } else {
+      console.warn(`[EmailService] Admin alert email delivery notice for ${recipient}:`, deliveryError);
     }
-    console.error(`[EmailService] Error dispatching admin alert email to ${recipient}:`, err.message);
   }
 
   // Audit log
@@ -498,7 +543,7 @@ Reply Direct: mailto:${clientEmail}?subject=Re:%20MayankZen%20Project%20Request%
 /**
  * Sends a formal confirmation email to the client upon service request submission.
  */
-export async function sendServiceRequestConfirmationEmail(request) {
+export async function sendServiceRequestConfirmationEmail(request, { bypassCooldown = false } = {}) {
   const cleanEmail = (request?.email || '').trim();
   if (!cleanEmail || !cleanEmail.includes('@')) {
     console.warn('[EmailService] Skipped sending confirmation email: No recipient email provided.');
@@ -695,35 +740,48 @@ New Delhi, India
   let unblockRequired = false;
   let messageId = null;
 
-  try {
-    const { transporter, error: connErr } = await getTransporter();
-    if (transporter) {
-      const clientInfo = await transporter.sendMail({
-        from: `"MayankZen Studios" <${cfg.user}>`,
-        to: cleanEmail,
-        replyTo: cfg.notificationEmail || 'account@mayankzen.in',
-        subject: subject,
-        text: textContent,
-        html: htmlContent,
-        headers: {
-          'X-Sender-Account': cfg.user,
-          'X-Tracking-ID': trackingId
-        }
-      });
+  const external = isExternalRecipient(cleanEmail, cfg.user);
+  if (external && !bypassCooldown && externalBlockedUntil > Date.now()) {
+    unblockRequired = true;
+    deliveryError = `Zoho outbound external mail paused pending account unblock at ${ZOHO_UNBLOCK_URL}`;
+    console.warn(`[EmailService] Skipped external confirmation email to ${cleanEmail} during Zoho unblock cooldown.`);
+  } else {
+    try {
+      const { transporter, error: connErr } = await getTransporter();
+      if (transporter) {
+        const clientInfo = await transporter.sendMail({
+          from: `"MayankZen Studios" <${cfg.user}>`,
+          to: cleanEmail,
+          replyTo: cfg.notificationEmail || 'account@mayankzen.in',
+          subject: subject,
+          text: textContent,
+          html: htmlContent,
+          headers: {
+            'X-Sender-Account': cfg.user,
+            'X-Tracking-ID': trackingId
+          }
+        });
 
-      console.log(`[EmailService] Client confirmation email successfully sent to ${cleanEmail}: ${clientInfo.messageId}`);
-      clientSent = true;
-      sentLive = true;
-      messageId = clientInfo.messageId;
-    } else {
-      deliveryError = connErr || 'No active SMTP transporter available';
+        console.log(`[EmailService] Client confirmation email successfully sent to ${cleanEmail}: ${clientInfo.messageId}`);
+        clientSent = true;
+        sentLive = true;
+        messageId = clientInfo.messageId;
+        if (external) externalBlockedUntil = 0;
+      } else {
+        deliveryError = connErr || 'No active SMTP transporter available';
+      }
+    } catch (err) {
+      deliveryError = sanitizeSmtpError(err);
+      if (isZohoUnblockError(err)) {
+        unblockRequired = true;
+        if (external) {
+          externalBlockedUntil = Date.now() + EXTERNAL_BLOCK_COOLDOWN_MS;
+        }
+        console.warn(`[EmailService] Zoho outbound unblock required for ${cleanEmail} (550 5.4.6). Unblock at ${ZOHO_UNBLOCK_URL}`);
+      } else {
+        console.warn(`[EmailService] Client confirmation email delivery notice for ${cleanEmail}:`, deliveryError);
+      }
     }
-  } catch (err) {
-    deliveryError = err.message;
-    if (err.message.includes('Unusual sending activity detected') || err.message.includes('UnblockMe')) {
-      unblockRequired = true;
-    }
-    console.error(`[EmailService] Error dispatching client confirmation email to ${cleanEmail}:`, err.message);
   }
 
   // Audit log
@@ -865,29 +923,43 @@ export async function sendStatusUpdateEmail(request, { newStatus, oldStatus, not
   let unblockRequired = false;
   let messageId = null;
 
-  try {
-    const { transporter, error: connErr } = await getTransporter();
-    if (transporter) {
-      const info = await transporter.sendMail({
-        from: `"MayankZen Studios" <${cfg.user}>`,
-        to: cleanEmail,
-        replyTo: cfg.notificationEmail || 'account@mayankzen.in',
-        subject,
-        html: htmlContent,
-        headers: {
-          'X-Sender-Account': cfg.user,
-          'X-Tracking-ID': trackingId
+  const external = isExternalRecipient(cleanEmail, cfg.user);
+  if (external && externalBlockedUntil > Date.now()) {
+    unblockRequired = true;
+    deliveryError = `Zoho outbound external mail paused pending account unblock at ${ZOHO_UNBLOCK_URL}`;
+    console.warn(`[EmailService] Skipped external status update email to ${cleanEmail} during Zoho unblock cooldown.`);
+  } else {
+    try {
+      const { transporter, error: connErr } = await getTransporter();
+      if (transporter) {
+        const info = await transporter.sendMail({
+          from: `"MayankZen Studios" <${cfg.user}>`,
+          to: cleanEmail,
+          replyTo: cfg.notificationEmail || 'account@mayankzen.in',
+          subject,
+          html: htmlContent,
+          headers: {
+            'X-Sender-Account': cfg.user,
+            'X-Tracking-ID': trackingId
+          }
+        });
+        sentLive = true;
+        messageId = info.messageId;
+        if (external) externalBlockedUntil = 0;
+      } else {
+        deliveryError = connErr || 'No active SMTP transporter available';
+      }
+    } catch (err) {
+      deliveryError = sanitizeSmtpError(err);
+      if (isZohoUnblockError(err)) {
+        unblockRequired = true;
+        if (external) {
+          externalBlockedUntil = Date.now() + EXTERNAL_BLOCK_COOLDOWN_MS;
         }
-      });
-      sentLive = true;
-      messageId = info.messageId;
-    } else {
-      deliveryError = connErr || 'No active SMTP transporter available';
-    }
-  } catch (err) {
-    deliveryError = err.message;
-    if (err.message.includes('Unusual sending activity detected') || err.message.includes('UnblockMe')) {
-      unblockRequired = true;
+        console.warn(`[EmailService] Zoho outbound unblock required for status update (${cleanEmail}): visit ${ZOHO_UNBLOCK_URL}`);
+      } else {
+        console.warn(`[EmailService] Status update email delivery notice for ${cleanEmail}:`, deliveryError);
+      }
     }
   }
 
@@ -922,37 +994,49 @@ export async function sendStatusUpdateEmail(request, { newStatus, oldStatus, not
 }
 
 /**
- * Dispatches all automated emails for a new project request submission concurrently:
+ * Dispatches automated emails for a new project request sequentially with pacing
+ * so Zoho Mail does not flag simultaneous outbound connections as unusual activity.
  * 1. Admin Alert to notification recipient(s)
  * 2. Client Confirmation to client's email (if provided)
  */
-export async function sendAllProjectSubmissionEmails(request) {
+export async function sendAllProjectSubmissionEmails(request, { bypassCooldown = false } = {}) {
   if (!request) {
     return { success: false, sentLive: false, message: 'No request data provided' };
   }
 
   const trackingId = request.trackingId || ('MS-' + Math.floor(1000 + Math.random() * 9000));
-  console.log(`[EmailService] Triggering submission emails for tracking ID: ${trackingId}`);
+  console.log(`[EmailService] Triggering paced submission emails for tracking ID: ${trackingId}`);
 
   const hasClientEmail = Boolean(request.email && typeof request.email === 'string' && request.email.trim().includes('@'));
 
-  // Run admin alert and client confirmation concurrently via Promise.allSettled
-  const [adminSettled, clientSettled] = await Promise.allSettled([
-    sendNewProjectAdminAlertEmail(request),
-    hasClientEmail ? sendServiceRequestConfirmationEmail(request) : Promise.resolve(null)
-  ]);
+  // Step 1: Send admin alert first
+  let adminAlert = null;
+  try {
+    adminAlert = await sendNewProjectAdminAlertEmail(request);
+  } catch (err) {
+    adminAlert = {
+      success: false,
+      sentLive: false,
+      error: sanitizeSmtpError(err) || 'Admin alert dispatch failed'
+    };
+  }
 
-  const adminAlert = adminSettled.status === 'fulfilled' ? adminSettled.value : {
-    success: false,
-    sentLive: false,
-    error: adminSettled.reason?.message || 'Admin alert dispatch failed'
-  };
-
-  const clientConfirmation = clientSettled.status === 'fulfilled' ? clientSettled.value : {
-    success: false,
-    sentLive: false,
-    error: clientSettled.reason?.message || 'Client confirmation dispatch failed'
-  };
+  // Step 2: Brief pacing delay before external client confirmation to avoid Zoho burst limits
+  let clientConfirmation = null;
+  if (hasClientEmail) {
+    if (adminAlert?.sentLive) {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+    }
+    try {
+      clientConfirmation = await sendServiceRequestConfirmationEmail(request, { bypassCooldown });
+    } catch (err) {
+      clientConfirmation = {
+        success: false,
+        sentLive: false,
+        error: sanitizeSmtpError(err) || 'Client confirmation dispatch failed'
+      };
+    }
+  }
 
   const adminSent = Boolean(adminAlert?.sentLive);
   const clientSent = Boolean(clientConfirmation?.sentLive);
@@ -968,7 +1052,7 @@ export async function sendAllProjectSubmissionEmails(request) {
     trackingId,
     recipient: request.email || null,
     unblockRequired,
-    unblockUrl: unblockRequired ? 'https://mail.zoho.in/UnblockMe' : null,
+    unblockUrl: unblockRequired ? ZOHO_UNBLOCK_URL : null,
     error,
     adminAlert,
     clientConfirmation

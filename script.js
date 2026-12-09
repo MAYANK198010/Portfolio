@@ -930,26 +930,42 @@ onAuthStateChanged(auth, (user) => {
 
 // App Initialization Handler (Guaranteed to execute whether DOM is ready or loading)
 function initApp() {
-  // Mobile Nav Toggle & Auto-close on link click
+  // Mobile Nav Toggle & Auto-close on link click (idempotent guard prevents double-toggle)
   const menuBtn = document.getElementById('menuBtn');
   const navMenu = document.getElementById('navMenu');
-  if (menuBtn && navMenu) {
+  if (menuBtn && navMenu && menuBtn.dataset.navBound !== 'true') {
+    menuBtn.dataset.navBound = 'true';
+
+    const closeNavMenu = () => {
+      navMenu.classList.remove('show');
+      menuBtn.setAttribute('aria-expanded', 'false');
+    };
+
     menuBtn.addEventListener('click', (e) => {
+      e.preventDefault();
       e.stopPropagation();
-      navMenu.classList.toggle('show');
+      const isOpen = navMenu.classList.toggle('show');
+      menuBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
     });
 
-    // Auto-close when clicking any link
-    navMenu.querySelectorAll('a').forEach(link => {
-      link.addEventListener('click', () => {
-        navMenu.classList.remove('show');
-      });
+    // Auto-close when clicking any link inside the menu (delegated for dynamic auth links too)
+    navMenu.addEventListener('click', (e) => {
+      if (e.target && e.target.closest('a')) {
+        closeNavMenu();
+      }
     });
 
     // Auto-close when clicking outside
     document.addEventListener('click', (e) => {
-      if (!navMenu.contains(e.target) && !menuBtn.contains(e.target)) {
-        navMenu.classList.remove('show');
+      if (navMenu.classList.contains('show') && !navMenu.contains(e.target) && !menuBtn.contains(e.target)) {
+        closeNavMenu();
+      }
+    });
+
+    // Auto-close on Escape key
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && navMenu.classList.contains('show')) {
+        closeNavMenu();
       }
     });
   }

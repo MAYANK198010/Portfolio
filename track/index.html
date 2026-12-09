@@ -10,6 +10,7 @@
   <meta name="author" content="Mayank Kumar">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://mayankzen.in/track/">
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="https://mayankzen.in/sitemap.xml">
   <meta name="theme-color" content="#0a0e17">
 
   <!-- Open Graph / Facebook -->
@@ -480,31 +481,6 @@
       const trackId = document.getElementById('trackId').value;
       const trackEmail = document.getElementById('trackEmail').value;
       performTracking(trackId, trackEmail);
-    });
-  }
-
-  // Mobile Menu Toggle & Auto-Close
-  const menuBtn = document.getElementById('menuBtn');
-  const navMenu = document.getElementById('navMenu');
-  if (menuBtn && navMenu) {
-    menuBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const isExpanded = navMenu.classList.toggle('show');
-      menuBtn.setAttribute('aria-expanded', isExpanded);
-    });
-
-    navMenu.querySelectorAll('a').forEach(link => {
-      link.addEventListener('click', () => {
-        navMenu.classList.remove('show');
-        menuBtn.setAttribute('aria-expanded', 'false');
-      });
-    });
-
-    document.addEventListener('click', (e) => {
-      if (!navMenu.contains(e.target) && !menuBtn.contains(e.target)) {
-        navMenu.classList.remove('show');
-        menuBtn.setAttribute('aria-expanded', 'false');
-      }
     });
   }
 </script>

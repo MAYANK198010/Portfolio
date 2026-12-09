@@ -164,20 +164,29 @@ export async function processIncomingRequest(requestData, docId = null) {
 }
 
 /**
- * Sweeps Firestore (via stateless REST) and RTDB for any unsent requests
+ * Sweeps Firestore (via stateless REST) and RTDB for any unsent requests,
+ * paced gently so Zoho SMTP never receives a sudden burst on restart.
  */
 export async function sweepUnsentRequests() {
   if (!db || isSweeping) return;
   isSweeping = true;
 
+  let dispatchedThisSweep = 0;
+  const MAX_PER_SWEEP = 2;
+
   try {
     try {
       const snapshot = await getDocs(collection(db, 'service_requests'));
       for (const docSnap of snapshot.docs) {
+        if (dispatchedThisSweep >= MAX_PER_SWEEP) break;
         const data = docSnap.data();
         if (data && data.trackingId && !data.emailDispatched) {
           if (!hasAlreadyDispatched(data.trackingId)) {
+            if (dispatchedThisSweep > 0) {
+              await new Promise((resolve) => setTimeout(resolve, 2500));
+            }
             await processIncomingRequest(data, docSnap.id);
+            dispatchedThisSweep++;
           }
         }
       }
@@ -186,15 +195,20 @@ export async function sweepUnsentRequests() {
     }
 
     // Also sweep Realtime Database if configured
-    if (rtdb) {
+    if (rtdb && dispatchedThisSweep < MAX_PER_SWEEP) {
       try {
         const snap = await get(ref(rtdb, 'service_requests'));
         if (snap.exists()) {
           const val = snap.val();
           for (const [, req] of Object.entries(val)) {
+            if (dispatchedThisSweep >= MAX_PER_SWEEP) break;
             if (req && req.trackingId && !req.emailDispatched) {
               if (!hasAlreadyDispatched(req.trackingId)) {
+                if (dispatchedThisSweep > 0) {
+                  await new Promise((resolve) => setTimeout(resolve, 2500));
+                }
                 await processIncomingRequest(req);
+                dispatchedThisSweep++;
               }
             }
           }
