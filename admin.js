@@ -1,4 +1,4 @@
-import { auth, db, realtimeDb } from "./firebase.js";
+import { auth, db, realtimeDb, OperationType, handleFirestoreError } from "./firebase.js";
 import { initChat } from "./chat.js";
 import { downloadAttachment, openAttachmentPreview, formatBytes, getFileIcon } from "./attachments.js";
 import { 
@@ -6,11 +6,20 @@ import {
   signOut 
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { 
-  doc, getDoc, getDocs, collection, updateDoc, setDoc, deleteDoc, addDoc, serverTimestamp 
+  doc, getDoc, getDocs, collection, query, limit, updateDoc, setDoc, deleteDoc, addDoc, serverTimestamp 
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import {
   ref as rtdbRef, get as rtdbGet, child as rtdbChild, update as rtdbUpdate, remove as rtdbRemove
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 // Toast Helper
 function showToast(msg, type = 'success') {
@@ -30,6 +39,7 @@ function showToast(msg, type = 'success') {
 
 let allRequests = [];
 let allUsers = [];
+let allProjectNotifications = [];
 let statusChartInstance = null;
 let servicesChartInstance = null;
 let currentAdminUser = null;
@@ -110,6 +120,7 @@ onAuthStateChanged(auth, async (user) => {
   if (displayEl) displayEl.textContent = user.email;
 
   loadRequests();
+  loadProjectNotifications();
   loadUsers();
   loadApprovedAdmins();
 
@@ -118,6 +129,7 @@ onAuthStateChanged(auth, async (user) => {
     window.adminPollTimer = setInterval(() => {
       if (currentAdminUser) {
         loadRequests(true);
+        loadProjectNotifications(true);
         loadUsers(true);
       }
     }, 4000);
@@ -1074,23 +1086,329 @@ window.switchAdminTab = function(tabName, evt) {
   }
 
   const requestsTab = document.getElementById('requestsTabContent');
+  const notificationsTab = document.getElementById('notificationsTabContent');
   const usersTab = document.getElementById('usersTabContent');
   const adminsTab = document.getElementById('adminsTabContent');
   const emailsTab = document.getElementById('emailsTabContent');
 
   if (requestsTab) requestsTab.style.display = tabName === 'requests' ? 'block' : 'none';
+  if (notificationsTab) notificationsTab.style.display = tabName === 'notifications' ? 'block' : 'none';
   if (usersTab) usersTab.style.display = tabName === 'users' ? 'block' : 'none';
   if (adminsTab) adminsTab.style.display = tabName === 'admins' ? 'block' : 'none';
   if (emailsTab) emailsTab.style.display = tabName === 'emails' ? 'block' : 'none';
 
   if (tabName === 'users') {
     loadUsers();
+  } else if (tabName === 'notifications') {
+    loadProjectNotifications();
   } else if (tabName === 'admins') {
     loadApprovedAdmins();
   } else if (tabName === 'requests') {
     loadRequests();
   } else if (tabName === 'emails') {
     loadEmailLogs();
+  }
+};
+
+// ==============================================
+// PROJECT NOTIFICATIONS (FEEDBACK FROM PROJECTS)
+// ==============================================
+window.loadProjectNotifications = async function(silent = false) {
+  const listEl = document.getElementById('projectNotificationsList');
+  if (!silent && listEl) {
+    listEl.innerHTML = '<div class="card" style="text-align: center; padding: 2rem;"><span class="loading"></span> Loading project notifications...</div>';
+  }
+
+  const notifMap = new Map();
+
+  // 1. Primary source: Persistent Server DB
+  try {
+    const res = await fetch('/api/db/project-notifications');
+    if (res.ok) {
+      const json = await res.json();
+      if (json.data && Array.isArray(json.data)) {
+        json.data.forEach(item => {
+          if (item && item.id) {
+            notifMap.set(item.id, { ...item, sourceStore: 'server_db' });
+          }
+        });
+      }
+    }
+  } catch (apiErr) {
+    console.debug('Server DB project notifications fetch notice:', apiErr);
+  }
+
+  // 2. Cloud Firestore sync (bounded query)
+  try {
+    const q = query(collection(db, 'project_notifications'), limit(100));
+    const snapshot = await getDocs(q);
+    snapshot.forEach(docSnap => {
+      const data = docSnap.data();
+      const existing = notifMap.get(docSnap.id) || {};
+      const createdAtIso = data.createdAt?.seconds
+        ? new Date(data.createdAt.seconds * 1000).toISOString()
+        : (data.createdAt || existing.createdAt || new Date().toISOString());
+      notifMap.set(docSnap.id, {
+        ...existing,
+        ...data,
+        id: docSnap.id,
+        createdAt: createdAtIso,
+        inFirestore: true
+      });
+    });
+  } catch (fsErr) {
+    try {
+      handleFirestoreError(fsErr, OperationType.LIST, 'project_notifications');
+    } catch (_) {
+      // Structured Firestore error logged; continue with Server DB records
+    }
+  }
+
+  // 3. Local cache fallback
+  try {
+    const localItems = JSON.parse(localStorage.getItem('mayankzen_project_notifications') || '[]');
+    if (Array.isArray(localItems)) {
+      localItems.forEach(item => {
+        if (item && item.id && !notifMap.has(item.id)) {
+          notifMap.set(item.id, item);
+        }
+      });
+    }
+  } catch (localErr) {
+    console.debug('Local project notifications read notice:', localErr);
+  }
+
+  const prevUnread = allProjectNotifications.filter(n => (n.status || 'unread') === 'unread').length;
+  const prevCount = allProjectNotifications.length;
+
+  allProjectNotifications = Array.from(notifMap.values()).sort((a, b) => {
+    const tA = new Date(a.createdAt || 0).getTime();
+    const tB = new Date(b.createdAt || 0).getTime();
+    return tB - tA;
+  });
+
+  // Update dynamic Project Filter dropdown options
+  const projectFilter = document.getElementById('notifProjectFilter');
+  if (projectFilter) {
+    const currentVal = projectFilter.value || 'ALL';
+    const projects = Array.from(new Set(['VGrand', ...allProjectNotifications.map(n => n.projectName).filter(Boolean)]));
+    projectFilter.innerHTML = '<option value="ALL">All Projects</option>' +
+      projects.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+    if (projects.includes(currentVal) || currentVal === 'ALL') {
+      projectFilter.value = currentVal;
+    }
+  }
+
+  updateProjectNotificationCounters();
+
+  const searchInput = document.getElementById('notifSearchInput');
+  const isTyping = searchInput && document.activeElement === searchInput;
+  if (!isTyping) {
+    filterProjectNotifications();
+  }
+
+  const newUnread = allProjectNotifications.filter(n => (n.status || 'unread') === 'unread').length;
+  if (silent && prevCount > 0 && newUnread > prevUnread) {
+    const latest = allProjectNotifications[0];
+    showToast(`New ${latest?.projectName || 'Project'} feedback received!`, 'info');
+  }
+};
+
+function updateProjectNotificationCounters() {
+  const total = allProjectNotifications.length;
+  const unread = allProjectNotifications.filter(n => (n.status || 'unread') === 'unread').length;
+  const resolved = allProjectNotifications.filter(n => n.status === 'resolved').length;
+
+  const totalEl = document.getElementById('notifTotalCount');
+  const unreadEl = document.getElementById('notifUnreadCount');
+  const resolvedEl = document.getElementById('notifResolvedCount');
+  const tabBadge = document.getElementById('projectNotificationsBadge');
+
+  if (totalEl) totalEl.textContent = String(total);
+  if (unreadEl) unreadEl.textContent = String(unread);
+  if (resolvedEl) resolvedEl.textContent = String(resolved);
+  if (tabBadge) {
+    tabBadge.textContent = String(unread);
+    tabBadge.style.display = unread > 0 ? 'inline-flex' : 'none';
+  }
+}
+
+window.filterProjectNotifications = function() {
+  const q = (document.getElementById('notifSearchInput')?.value || '').toLowerCase().trim();
+  const projectVal = document.getElementById('notifProjectFilter')?.value || 'ALL';
+  const statusVal = document.getElementById('notifStatusFilter')?.value || 'ALL';
+
+  const filtered = allProjectNotifications.filter(item => {
+    const matchesProject = projectVal === 'ALL' || (item.projectName || '') === projectVal;
+    const itemStatus = item.status || 'unread';
+    const matchesStatus = statusVal === 'ALL' || itemStatus === statusVal;
+    const matchesSearch = !q ||
+      (item.projectName || '').toLowerCase().includes(q) ||
+      (item.senderName || '').toLowerCase().includes(q) ||
+      (item.senderEmail || '').toLowerCase().includes(q) ||
+      (item.category || '').toLowerCase().includes(q) ||
+      (item.message || '').toLowerCase().includes(q);
+    return matchesProject && matchesStatus && matchesSearch;
+  });
+
+  renderProjectNotifications(filtered);
+};
+
+function renderProjectNotifications(items) {
+  const container = document.getElementById('projectNotificationsList');
+  if (!container) return;
+
+  if (!items || items.length === 0) {
+    container.innerHTML = `
+      <div class="card" style="text-align: center; padding: 2.5rem; color: var(--text-secondary);">
+        <i class="fa-regular fa-bell-slash" style="font-size: 2rem; color: var(--primary-purple); margin-bottom: 0.75rem; display: block;"></i>
+        No project notifications yet. Feedback submitted from <strong>VGrand</strong> (or other project details modals) will appear here instantly.
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = items.map(item => {
+    const status = item.status || 'unread';
+    const isUnread = status === 'unread';
+    const isResolved = status === 'resolved';
+    const statusBadgeClass = isResolved ? 'completed' : (isUnread ? 'testing' : 'live');
+    const statusLabel = isResolved ? 'Resolved' : (isUnread ? 'Unread' : 'Read');
+    const dateStr = item.createdAt ? new Date(item.createdAt).toLocaleString() : 'Just now';
+    const safeId = escapeHtml(item.id);
+    const borderAccent = isUnread ? 'rgba(245, 158, 11, 0.55)' : (isResolved ? 'rgba(16, 185, 129, 0.35)' : 'rgba(139, 92, 246, 0.28)');
+
+    return `
+      <div class="card" style="text-align: left; border-color: ${borderAccent}; padding: 1.25rem 1.4rem;">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 0.85rem;">
+          <div style="display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap;">
+            <span class="status working" style="margin: 0;"><i class="fa-solid fa-gamepad"></i> ${escapeHtml(item.projectName || 'VGrand')}</span>
+            <span class="status live" style="margin: 0;">${escapeHtml(item.category || 'Gameplay Feedback')}</span>
+            <span class="status ${statusBadgeClass}" style="margin: 0;">${statusLabel}</span>
+          </div>
+          <span style="font-size: 0.8rem; color: var(--text-secondary);"><i class="fa-regular fa-clock"></i> ${escapeHtml(dateStr)}</span>
+        </div>
+
+        <p style="color: var(--text-primary); white-space: pre-wrap; line-height: 1.65; background: rgba(0, 0, 0, 0.25); padding: 0.9rem 1rem; border-radius: 10px; margin: 0 0 0.9rem;">${escapeHtml(item.message)}</p>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.85rem;">
+          <div style="font-size: 0.84rem; color: var(--text-secondary); display: flex; gap: 1rem; flex-wrap: wrap;">
+            <span><i class="fa-solid fa-user" style="color: var(--accent-green);"></i> <strong style="color: white;">${escapeHtml(item.senderName || 'Guest Tester')}</strong></span>
+            ${item.senderEmail ? `<span><i class="fa-solid fa-envelope" style="color: var(--primary-purple);"></i> ${escapeHtml(item.senderEmail)}</span>` : ''}
+            ${item.projectUrl ? `<a href="${escapeHtml(item.projectUrl)}" target="_blank" rel="noopener noreferrer" style="color: var(--accent-green); text-decoration: none;"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open Project</a>` : ''}
+          </div>
+          <div style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
+            ${isUnread ? `<button type="button" class="btn secondary btn-sm" onclick="updateProjectNotificationStatus('${safeId}', 'read')"><i class="fa-solid fa-check"></i> Mark Read</button>` : ''}
+            ${!isResolved ? `<button type="button" class="btn primary btn-sm" onclick="updateProjectNotificationStatus('${safeId}', 'resolved')"><i class="fa-solid fa-circle-check"></i> Resolve</button>` : `<button type="button" class="btn secondary btn-sm" onclick="updateProjectNotificationStatus('${safeId}', 'read')"><i class="fa-solid fa-rotate-left"></i> Reopen</button>`}
+            <button type="button" class="btn secondary btn-sm" style="border-color: #ef4444; color: #ef4444;" onclick="deleteProjectNotification('${safeId}')" title="Delete notification"><i class="fa-solid fa-trash"></i></button>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+window.updateProjectNotificationStatus = async function(id, nextStatus) {
+  if (!id) return;
+
+  try {
+    // 1. Update Server DB
+    try {
+      await fetch(`/api/db/project-notifications/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus })
+      });
+    } catch (apiErr) {
+      console.debug('Server DB notification status update notice:', apiErr);
+    }
+
+    // 2. Update Firestore
+    try {
+      await updateDoc(doc(db, 'project_notifications', id), {
+        status: nextStatus,
+        updatedAt: serverTimestamp()
+      });
+    } catch (fsErr) {
+      console.debug('Firestore notification status update notice:', fsErr?.message || fsErr);
+    }
+
+    // 3. Update local memory & cache
+    const match = allProjectNotifications.find(n => n.id === id);
+    if (match) match.status = nextStatus;
+
+    try {
+      const localItems = JSON.parse(localStorage.getItem('mayankzen_project_notifications') || '[]');
+      const localMatch = localItems.find(n => n.id === id);
+      if (localMatch) {
+        localMatch.status = nextStatus;
+        localStorage.setItem('mayankzen_project_notifications', JSON.stringify(localItems));
+      }
+    } catch (_) {}
+
+    updateProjectNotificationCounters();
+    filterProjectNotifications();
+    showToast(`Notification marked as ${nextStatus}.`, 'success');
+  } catch (err) {
+    showToast('Failed to update notification: ' + err.message, 'error');
+  }
+};
+
+window.markAllProjectNotificationsRead = async function() {
+  const unreadItems = allProjectNotifications.filter(n => (n.status || 'unread') === 'unread');
+  if (unreadItems.length === 0) {
+    showToast('All project notifications are already read.', 'info');
+    return;
+  }
+
+  try {
+    await fetch('/api/db/project-notifications/mark-all-read', { method: 'POST' }).catch(() => {});
+    for (const item of unreadItems) {
+      item.status = 'read';
+      if (item.inFirestore) {
+        await updateDoc(doc(db, 'project_notifications', item.id), {
+          status: 'read',
+          updatedAt: serverTimestamp()
+        }).catch(() => {});
+      }
+    }
+    try {
+      const localItems = JSON.parse(localStorage.getItem('mayankzen_project_notifications') || '[]');
+      localItems.forEach(item => {
+        if ((item.status || 'unread') === 'unread') item.status = 'read';
+      });
+      localStorage.setItem('mayankzen_project_notifications', JSON.stringify(localItems));
+    } catch (_) {}
+
+    updateProjectNotificationCounters();
+    filterProjectNotifications();
+    showToast(`Marked ${unreadItems.length} notification(s) as read.`, 'success');
+  } catch (err) {
+    showToast('Failed to mark all read: ' + err.message, 'error');
+  }
+};
+
+window.deleteProjectNotification = async function(id) {
+  if (!id || !confirm('Delete this project notification permanently?')) return;
+
+  try {
+    await fetch(`/api/db/project-notifications/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
+    await deleteDoc(doc(db, 'project_notifications', id)).catch(() => {});
+
+    try {
+      const localItems = JSON.parse(localStorage.getItem('mayankzen_project_notifications') || '[]');
+      localStorage.setItem(
+        'mayankzen_project_notifications',
+        JSON.stringify(localItems.filter(item => item.id !== id))
+      );
+    } catch (_) {}
+
+    allProjectNotifications = allProjectNotifications.filter(item => item.id !== id);
+    updateProjectNotificationCounters();
+    filterProjectNotifications();
+    showToast('Project notification deleted.', 'info');
+  } catch (err) {
+    showToast('Failed to delete notification: ' + err.message, 'error');
   }
 };
 
@@ -1486,6 +1804,7 @@ window.exportRequestsCSV = function() {
 
 window.refreshData = function() {
   loadRequests();
+  loadProjectNotifications();
   loadUsers();
   checkDatabaseHealth();
   showToast("Data refreshed", "info");

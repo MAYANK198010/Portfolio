@@ -269,8 +269,9 @@ service cloud.firestore {
   </div>
 
   <!-- Tab Navigation -->
-  <div class="admin-tabs">
+  <div class="admin-tabs" style="flex-wrap: wrap;">
     <button class="admin-tab-btn active" data-tab="requests" onclick="switchAdminTab('requests', event)"><i class="fa-solid fa-list-check"></i> Project Requests</button>
+    <button class="admin-tab-btn" data-tab="notifications" onclick="switchAdminTab('notifications', event)"><i class="fa-solid fa-bell"></i> Project Notifications <span id="projectNotificationsBadge" class="notif-badge-pill" style="display: none;">0</span></button>
     <button class="admin-tab-btn" data-tab="users" onclick="switchAdminTab('users', event)"><i class="fa-solid fa-users"></i> User Management</button>
     <button class="admin-tab-btn" data-tab="admins" onclick="switchAdminTab('admins', event)"><i class="fa-solid fa-user-shield"></i> Admin Access</button>
     <button class="admin-tab-btn" data-tab="emails" onclick="switchAdminTab('emails', event)"><i class="fa-solid fa-paper-plane"></i> Email Logs &amp; SMTP</button>
@@ -313,6 +314,53 @@ service cloud.firestore {
           </tr>
         </tbody>
       </table>
+    </div>
+  </div>
+
+  <!-- Project Notifications Tab Content (Feedback from Project Details Modals e.g. VGrand) -->
+  <div id="notificationsTabContent" style="display: none;">
+    <div class="card" style="margin-bottom: 1.5rem; text-align: left; border: 1px solid rgba(245, 158, 11, 0.35); background: rgba(15, 23, 42, 0.8);">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+        <div>
+          <h3 style="color: #fbbf24; margin: 0 0 0.3rem; display: flex; align-items: center; gap: 0.5rem;">
+            <i class="fa-solid fa-bell"></i> Project Notifications &amp; Testing Feedback
+          </h3>
+          <p style="color: var(--text-secondary); margin: 0; font-size: 0.88rem;">
+            Live tester messages, bug reports, and suggestions submitted from project detail pages (such as <strong>VGrand</strong>).
+          </p>
+        </div>
+        <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center;">
+          <span class="status working" style="margin: 0;">Total: <strong id="notifTotalCount">0</strong></span>
+          <span class="status testing" style="margin: 0;">Unread: <strong id="notifUnreadCount">0</strong></span>
+          <span class="status completed" style="margin: 0;">Resolved: <strong id="notifResolvedCount">0</strong></span>
+          <button type="button" class="btn secondary btn-sm" onclick="markAllProjectNotificationsRead()"><i class="fa-solid fa-check-double"></i> Mark All Read</button>
+          <button type="button" class="btn primary btn-sm" onclick="loadProjectNotifications()"><i class="fa-solid fa-rotate"></i> Refresh</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="admin-toolbar" style="margin-bottom: 1.25rem;">
+      <div class="admin-search">
+        <input type="text" id="notifSearchInput" placeholder="Search feedback by project, sender, category, or message..." oninput="filterProjectNotifications()">
+      </div>
+      <div style="display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap;">
+        <select id="notifProjectFilter" onchange="filterProjectNotifications()" style="background: var(--glass-bg); color: white; border: 1px solid var(--primary-purple); padding: 0.6rem 0.9rem; border-radius: 8px;">
+          <option value="ALL">All Projects</option>
+          <option value="VGrand">VGrand</option>
+        </select>
+        <select id="notifStatusFilter" onchange="filterProjectNotifications()" style="background: var(--glass-bg); color: white; border: 1px solid var(--primary-purple); padding: 0.6rem 0.9rem; border-radius: 8px;">
+          <option value="ALL">All Statuses</option>
+          <option value="unread">Unread</option>
+          <option value="read">Read</option>
+          <option value="resolved">Resolved</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="projectNotificationsList" style="display: flex; flex-direction: column; gap: 1rem;">
+      <div class="card" style="text-align: center; padding: 2rem; color: var(--text-secondary);">
+        Loading project notifications...
+      </div>
     </div>
   </div>
 

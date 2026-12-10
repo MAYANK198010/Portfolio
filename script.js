@@ -5,8 +5,9 @@
 
 import * as THREE from './vendor/three.module.js';
 import { RoomEnvironment } from './vendor/RoomEnvironment.js';
-import { auth } from './firebase.js';
+import { auth, db, OperationType, handleFirestoreError } from './firebase.js';
 import { onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
+import { doc, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
 // Centralized 3D Hero Configuration
 const HERO_3D_CONFIG = {
@@ -927,6 +928,119 @@ onAuthStateChanged(auth, (user) => {
     authLinks.forEach(link => link.style.display = 'inline-block');
   }
 });
+
+// Pre-fill Project Feedback Form for logged-in testers
+window.prefillProjectFeedbackUser = function() {
+  const user = auth.currentUser;
+  if (!user) return;
+  const nameEl = document.getElementById('feedbackSenderName');
+  const emailEl = document.getElementById('feedbackSenderEmail');
+  if (nameEl && !nameEl.value && user.displayName) {
+    nameEl.value = user.displayName.slice(0, 128);
+  }
+  if (emailEl && !emailEl.value && user.email) {
+    emailEl.value = user.email.slice(0, 256);
+  }
+};
+
+// Submit Project Testing Feedback -> Admin Panel Project Notifications (Server DB + Firestore)
+window.submitProjectFeedback = async function(payload = {}) {
+  const allowedCategories = [
+    'Gameplay Feedback',
+    'Bug Report',
+    'Performance / Lag',
+    'Feature Suggestion',
+    'General Feedback'
+  ];
+
+  const message = String(payload.message || '').trim().slice(0, 2000);
+  if (!message) {
+    throw new Error('Please enter a feedback message.');
+  }
+
+  const notificationId = 'pn_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+  const cleanRecord = {
+    id: notificationId,
+    projectName: String(payload.projectName || 'VGrand').trim().slice(0, 128) || 'VGrand',
+    projectUrl: String(payload.projectUrl || '').trim().slice(0, 512),
+    senderName: String(payload.senderName || 'Guest Tester').trim().slice(0, 128) || 'Guest Tester',
+    senderEmail: String(payload.senderEmail || '').trim().slice(0, 256),
+    category: allowedCategories.includes(payload.category) ? payload.category : 'Gameplay Feedback',
+    message,
+    status: 'unread',
+    source: 'project_details_modal',
+    createdAt: new Date().toISOString()
+  };
+
+  let savedAnywhere = false;
+
+  // 1. Primary persistent Server DB API
+  try {
+    const res = await fetch('/api/db/project-notifications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cleanRecord)
+    });
+    if (res.ok) {
+      savedAnywhere = true;
+    }
+  } catch (apiErr) {
+    console.debug('Server DB project notification save notice:', apiErr?.message || apiErr);
+  }
+
+  // 2. Sync to Firebase Firestore (matches firebase-blueprint.json & firestore.rules)
+  try {
+    const firestorePayload = {
+      projectName: cleanRecord.projectName,
+      projectUrl: cleanRecord.projectUrl,
+      senderName: cleanRecord.senderName,
+      senderEmail: cleanRecord.senderEmail,
+      category: cleanRecord.category,
+      message: cleanRecord.message,
+      status: 'unread',
+      source: cleanRecord.source,
+      createdAt: serverTimestamp()
+    };
+    await setDoc(doc(db, 'project_notifications', notificationId), firestorePayload);
+    savedAnywhere = true;
+  } catch (fsErr) {
+    try {
+      handleFirestoreError(fsErr, OperationType.CREATE, `project_notifications/${notificationId}`);
+    } catch (_) {
+      // Logged via structured Firestore error handler; allow Server DB persistence to succeed cleanly
+    }
+  }
+
+  // 3. Local storage fallback cache
+  try {
+    const existing = JSON.parse(localStorage.getItem('mayankzen_project_notifications') || '[]');
+    existing.unshift(cleanRecord);
+    localStorage.setItem('mayankzen_project_notifications', JSON.stringify(existing.slice(0, 100)));
+    savedAnywhere = true;
+  } catch (localErr) {
+    console.debug('Local project notification cache notice:', localErr);
+  }
+
+  if (!savedAnywhere) {
+    throw new Error('Could not save your feedback. Please check your connection and try again.');
+  }
+
+  // Show site toast if container exists
+  const toastContainer = document.getElementById('toast-container');
+  if (toastContainer) {
+    const toast = document.createElement('div');
+    toast.className = 'toast success';
+    toast.innerHTML = `<i class="fa-solid fa-check-circle"></i> <span>Feedback for ${cleanRecord.projectName} sent to Admin Panel!</span>`;
+    toastContainer.appendChild(toast);
+    setTimeout(() => {
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateX(100%)';
+      setTimeout(() => toast.remove(), 300);
+    }, 4000);
+  }
+
+  return cleanRecord;
+};
 
 // App Initialization Handler (Guaranteed to execute whether DOM is ready or loading)
 function initApp() {

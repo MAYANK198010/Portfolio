@@ -20,6 +20,7 @@ const PATHS = {
   users: path.join(DB_DIR, 'users.json'),
   messages: path.join(DB_DIR, 'messages.json'),
   admins: path.join(DB_DIR, 'admins.json'),
+  projectNotifications: path.join(DB_DIR, 'project_notifications.json'),
 };
 
 // Safe atomic file operations
@@ -94,9 +95,10 @@ function initSeeds() {
     writeJSON(PATHS.users, users);
   }
 
-  // 3. Requests & Messages initialization
+  // 3. Requests, Messages & Project Notifications initialization
   readJSON(PATHS.requests, {});
   readJSON(PATHS.messages, {});
+  readJSON(PATHS.projectNotifications, []);
 }
 
 initSeeds();
@@ -539,11 +541,146 @@ export const ServerDB = {
   },
 
   // =====================
+  // PROJECT NOTIFICATIONS (FEEDBACK)
+  // =====================
+  getProjectNotifications(filters = {}) {
+    const raw = readJSON(PATHS.projectNotifications, []);
+    let list = Array.isArray(raw) ? [...raw] : [];
+
+    if (filters.project && filters.project !== 'ALL') {
+      const proj = String(filters.project).toLowerCase().trim();
+      list = list.filter(n => (n.projectName || '').toLowerCase().trim() === proj);
+    }
+
+    if (filters.status && filters.status !== 'ALL') {
+      const st = String(filters.status).toLowerCase().trim();
+      list = list.filter(n => (n.status || 'unread').toLowerCase() === st);
+    }
+
+    if (filters.search) {
+      const q = String(filters.search).toLowerCase().trim();
+      list = list.filter(n =>
+        (n.projectName || '').toLowerCase().includes(q) ||
+        (n.senderName || '').toLowerCase().includes(q) ||
+        (n.senderEmail || '').toLowerCase().includes(q) ||
+        (n.category || '').toLowerCase().includes(q) ||
+        (n.message || '').toLowerCase().includes(q)
+      );
+    }
+
+    list.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+    return list;
+  },
+
+  saveProjectNotification(data) {
+    if (!data || !data.message || !String(data.message).trim()) {
+      throw new Error('Feedback message is required');
+    }
+
+    const allowedCategories = [
+      'Gameplay Feedback',
+      'Bug Report',
+      'Performance / Lag',
+      'Feature Suggestion',
+      'General Feedback'
+    ];
+    const cleanCategory = allowedCategories.includes(data.category)
+      ? data.category
+      : 'Gameplay Feedback';
+
+    const raw = readJSON(PATHS.projectNotifications, []);
+    const list = Array.isArray(raw) ? [...raw] : [];
+
+    const record = {
+      id: (data.id && /^[a-zA-Z0-9_-]{4,128}$/.test(String(data.id)))
+        ? String(data.id)
+        : ('pn_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8)),
+      projectName: String(data.projectName || 'VGrand').trim().slice(0, 128),
+      projectUrl: String(data.projectUrl || '').trim().slice(0, 512),
+      senderName: String(data.senderName || 'Guest Tester').trim().slice(0, 128) || 'Guest Tester',
+      senderEmail: String(data.senderEmail || '').trim().slice(0, 256),
+      category: cleanCategory,
+      message: String(data.message).trim().slice(0, 2000),
+      status: 'unread',
+      source: String(data.source || 'project_details_modal').trim().slice(0, 64),
+      adminNote: '',
+      createdAt: data.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+
+    const existingIdx = list.findIndex(item => item.id === record.id);
+    if (existingIdx >= 0) {
+      list[existingIdx] = { ...list[existingIdx], ...record };
+    } else {
+      list.unshift(record);
+    }
+
+    writeJSON(PATHS.projectNotifications, list);
+    return record;
+  },
+
+  updateProjectNotification(id, updates = {}) {
+    if (!id) throw new Error('Notification id is required');
+    const raw = readJSON(PATHS.projectNotifications, []);
+    const list = Array.isArray(raw) ? [...raw] : [];
+    const idx = list.findIndex(item => item.id === id);
+    if (idx < 0) return null;
+
+    const allowedStatuses = ['unread', 'read', 'resolved'];
+    const nextStatus = updates.status && allowedStatuses.includes(updates.status)
+      ? updates.status
+      : list[idx].status;
+
+    list[idx] = {
+      ...list[idx],
+      status: nextStatus,
+      adminNote: updates.adminNote !== undefined
+        ? String(updates.adminNote).trim().slice(0, 1000)
+        : (list[idx].adminNote || ''),
+      updatedAt: new Date().toISOString()
+    };
+
+    writeJSON(PATHS.projectNotifications, list);
+    return list[idx];
+  },
+
+  markAllProjectNotificationsRead() {
+    const raw = readJSON(PATHS.projectNotifications, []);
+    const list = Array.isArray(raw) ? [...raw] : [];
+    let updatedCount = 0;
+    const now = new Date().toISOString();
+
+    const updatedList = list.map(item => {
+      if ((item.status || 'unread') === 'unread') {
+        updatedCount++;
+        return { ...item, status: 'read', updatedAt: now };
+      }
+      return item;
+    });
+
+    if (updatedCount > 0) {
+      writeJSON(PATHS.projectNotifications, updatedList);
+    }
+    return updatedCount;
+  },
+
+  deleteProjectNotification(id) {
+    if (!id) return false;
+    const raw = readJSON(PATHS.projectNotifications, []);
+    const list = Array.isArray(raw) ? [...raw] : [];
+    const filtered = list.filter(item => item.id !== id);
+    if (filtered.length === list.length) return false;
+    writeJSON(PATHS.projectNotifications, filtered);
+    return true;
+  },
+
+  // =====================
   // METRICS & STATS
   // =====================
   getStats() {
     const reqs = this.getAllRequests();
     const users = this.getAllUsers();
+    const notifications = this.getProjectNotifications();
     
     const pendingCount = reqs.filter(r => (r.status || 'Pending').toLowerCase() === 'pending').length;
     const activeCount = reqs.filter(r => (r.status || '').toLowerCase() === 'working' || (r.status || '').toLowerCase() === 'review').length;
@@ -552,6 +689,7 @@ export const ServerDB = {
 
     const adminCount = users.filter(u => u.role === 'admin').length;
     const clientCount = users.filter(u => u.role !== 'admin').length;
+    const unreadNotifications = notifications.filter(n => (n.status || 'unread') === 'unread').length;
 
     return {
       totalRequests: reqs.length,
@@ -561,7 +699,9 @@ export const ServerDB = {
       totalRevenue,
       totalUsers: users.length,
       adminCount,
-      clientCount
+      clientCount,
+      totalNotifications: notifications.length,
+      unreadNotifications
     };
   }
 };

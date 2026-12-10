@@ -120,6 +120,69 @@
         }
       },
       "required": ["email"]
+    },
+    "ProjectNotification": {
+      "title": "ProjectNotification",
+      "description": "User feedback and bug reports submitted from project detail pages for the admin panel notification feed",
+      "type": "object",
+      "properties": {
+        "projectName": {
+          "type": "string",
+          "description": "Name of the project receiving feedback (e.g. VGrand)",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "projectUrl": {
+          "type": "string",
+          "description": "URL of the project",
+          "maxLength": 512
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Display name of the feedback sender",
+          "maxLength": 128
+        },
+        "senderEmail": {
+          "type": "string",
+          "description": "Optional contact email of the feedback sender",
+          "maxLength": 256
+        },
+        "category": {
+          "type": "string",
+          "description": "Feedback classification",
+          "enum": ["Gameplay Feedback", "Bug Report", "Performance / Lag", "Feature Suggestion", "General Feedback"]
+        },
+        "message": {
+          "type": "string",
+          "description": "Feedback message body",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "status": {
+          "type": "string",
+          "description": "Admin review state",
+          "enum": ["unread", "read", "resolved"]
+        },
+        "source": {
+          "type": "string",
+          "description": "Origin of the submission",
+          "maxLength": 64
+        },
+        "adminNote": {
+          "type": "string",
+          "description": "Optional internal admin note",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Server timestamp of creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Server timestamp of last update"
+        }
+      },
+      "required": ["projectName", "message", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -134,6 +197,10 @@
     "/approvedAdmins/{adminId}": {
       "schema": "ApprovedAdmin",
       "description": "Allowlisted admin emails for dashboard access control"
+    },
+    "/project_notifications/{notificationId}": {
+      "schema": "ProjectNotification",
+      "description": "Project testing feedback messages routed to the admin panel project notification section"
     }
   }
 }

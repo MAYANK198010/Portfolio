@@ -425,7 +425,60 @@ app.delete('/api/db/admins/:email', (req, res) => {
   }
 });
 
-// --- 5. Overall System Stats API ---
+// --- 5. Project Notifications (Feedback) API ---
+app.get('/api/db/project-notifications', (req, res) => {
+  try {
+    const { project, status, search } = req.query;
+    const notifications = ServerDB.getProjectNotifications({ project, status, search });
+    const unreadCount = notifications.filter(n => (n.status || 'unread') === 'unread').length;
+    res.json({ success: true, count: notifications.length, unreadCount, data: notifications });
+  } catch (err) {
+    console.error('API get project notifications error:', err);
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.post('/api/db/project-notifications', (req, res) => {
+  try {
+    const saved = ServerDB.saveProjectNotification(req.body);
+    res.json({ success: true, data: saved });
+  } catch (err) {
+    console.error('API save project notification error:', err);
+    res.status(400).json({ success: false, message: err.message });
+  }
+});
+
+app.post('/api/db/project-notifications/mark-all-read', (req, res) => {
+  try {
+    const updatedCount = ServerDB.markAllProjectNotificationsRead();
+    res.json({ success: true, updatedCount });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.put('/api/db/project-notifications/:id', (req, res) => {
+  try {
+    const updated = ServerDB.updateProjectNotification(req.params.id, req.body);
+    if (!updated) {
+      return res.status(404).json({ success: false, message: 'Project notification not found' });
+    }
+    res.json({ success: true, data: updated });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.delete('/api/db/project-notifications/:id', (req, res) => {
+  try {
+    const deleted = ServerDB.deleteProjectNotification(req.params.id);
+    res.json({ success: true, deleted });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// --- 6. Overall System Stats API ---
 app.get('/api/db/stats', (req, res) => {
   try {
     const stats = ServerDB.getStats();

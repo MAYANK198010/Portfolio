@@ -2,26 +2,59 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Default deny for all other collections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
     // Helper functions
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
     function isSignedIn() {
       return request.auth != null;
     }
 
+    function isVerifiedAdminEmail() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true && (
+          request.auth.token.email == 'admin@mayankzen.in' ||
+          request.auth.token.email == 'mayank198010@gmail.com'
+        );
+    }
+
     function isMasterAdmin() {
-      return isSignedIn() && (
-        request.auth.token.email == 'admin@mayankzen.in' ||
-        request.auth.token.email == 'mayank198010@gmail.com'
-      );
+      return isVerifiedAdminEmail();
     }
 
     function isAdmin() {
       return isSignedIn() && (
-        request.auth.token.email == 'admin@mayankzen.in' ||
-        request.auth.token.email == 'mayank198010@gmail.com' ||
+        isVerifiedAdminEmail() ||
         (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin') ||
         (exists(/databases/$(database)/documents/approvedAdmins/$(request.auth.uid)))
       );
+    }
+
+    function isValidProjectNotification(data) {
+      return data.keys().hasAll(['projectName', 'message', 'status', 'createdAt']) &&
+        data.keys().hasOnly([
+          'projectName', 'projectUrl', 'senderName', 'senderEmail',
+          'category', 'message', 'status', 'source', 'adminNote',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 128 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 2000 &&
+        data.status in ['unread', 'read', 'resolved'] &&
+        (!('projectUrl' in data) || (data.projectUrl is string && data.projectUrl.size() <= 512)) &&
+        (!('senderName' in data) || (data.senderName is string && data.senderName.size() <= 128)) &&
+        (!('senderEmail' in data) || (data.senderEmail is string && data.senderEmail.size() <= 256)) &&
+        (!('category' in data) || (data.category in [
+          'Gameplay Feedback', 'Bug Report', 'Performance / Lag', 'Feature Suggestion', 'General Feedback'
+        ])) &&
+        (!('source' in data) || (data.source is string && data.source.size() <= 64)) &&
+        (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 1000));
     }
 
     // Service Requests: public clients can submit and track; authorized admins can manage/update/delete
@@ -32,6 +65,25 @@ service cloud.firestore {
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['emailDispatched', 'emailDispatchedAt', 'emailResult', 'processedByServer'])
       );
       allow delete: if isAdmin();
+    }
+
+    // Project Notifications (Feedback from project details modal -> Admin Panel)
+    match /project_notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(notificationId) &&
+        isValidProjectNotification(request.resource.data) &&
+        request.resource.data.status == 'unread' &&
+        request.resource.data.createdAt == request.time &&
+        !('adminNote' in request.resource.data);
+      allow update: if isValidId(notificationId) &&
+        isValidProjectNotification(request.resource.data) &&
+        isAdmin() &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.projectName == resource.data.projectName &&
+        request.resource.data.message == resource.data.message &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if isValidId(notificationId) && isAdmin();
     }
 
     // User Profiles: accessible by the authenticated user or authorized admin
@@ -54,11 +106,6 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow read, write: if true;
       }
-    }
-
-    // Default deny for all other collections
-    match /{document=**} {
-      allow read, write: if false;
     }
   }
 }

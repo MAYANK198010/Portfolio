@@ -8,7 +8,7 @@
   <title>MayankZen Studios | Web, AI & 3D Digital Engineering</title>
   <meta name="title" content="MayankZen Studios | Web, AI & 3D Digital Engineering">
   <meta name="description" content="MayankZen Studios builds high-performance web apps, interactive 3D WebGL worlds, AI automation systems, and custom software. Request your project today.">
-  <meta name="keywords" content="MayankZen Studios, Mayank Kumar, Web Development, Full Stack Developer, 3D WebGL Three.js, AI Automation, Freelance Developer India, Custom Software, PDF EDITOR, Divine Imprints, Vibely Studio, Rajiv Book Binding House, Vellen, ChatRoom, Relm of Gods, AI Zen, Rakshak">
+  <meta name="keywords" content="MayankZen Studios, Mayank Kumar, Web Development, Full Stack Developer, 3D WebGL Three.js, AI Automation, Freelance Developer India, Custom Software, PDF EDITOR, Divine Imprints, Vibely Studio, Rajiv Book Binding House, Vellen, ChatRoom, VGrand, Grand Sub-Continent 3D Game, AI Zen, Rakshak">
   <meta name="author" content="Mayank Kumar">
   <meta name="publisher" content="MayankZen Studios">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
@@ -251,12 +251,12 @@
             "position": 8,
             "item": {
               "@type": "WebApplication",
-              "name": "Relm of Gods",
-              "url": "https://mayankzen.in/#portfolio",
+              "name": "VGrand",
+              "url": "https://vgrand.uiapp.in/",
               "applicationCategory": "GameApplication",
               "operatingSystem": "All",
               "offers": { "@type": "Offer", "price": "0", "priceCurrency": "INR" },
-              "description": "Full 3D browser-based mythological battle arena game with custom character models and WebGL animations."
+              "description": "Grand Sub-Continent open-world 3D browser game (In Testing) featuring a 116 km eastern racing circuit, Mount Chiliad, dynamic coastal seas, real-time weather, interactive GPS map with fast travel, and driveable 2025 BMW M5, Ninja S2R, helicopter, and superyacht."
             }
           },
           {
@@ -588,13 +588,23 @@
       </div>
     </div>
 
-    <!-- 8: Relm of Gods -->
+    <!-- 8: VGrand -->
     <div class="card" data-category="game">
-      <span class="status working"><i class="fa-solid fa-dragon"></i> 3D In Progress</span>
-      <h3>Relm of Gods</h3>
-      <p>3D mythological action & arena combat game featuring procedural battle arenas, divine attributes, and real-time combat dynamics.</p>
+      <span class="status testing"><i class="fa-solid fa-flask"></i> In Testing</span>
+      <h3>VGrand</h3>
+      <p>Grand Sub-Continent open-world 3D game — drive the 2025 BMW M5 &amp; Ninja S2R across a 116 km racing circuit, climb Mount Chiliad, or launch a helicopter &amp; superyacht from your coastal estate.</p>
+      <div class="project-progress-strip">
+        <div class="project-progress-header">
+          <span><i class="fa-solid fa-vial"></i> Progress: In Testing</span>
+          <span>PC &amp; Mobile Touch</span>
+        </div>
+        <div class="project-progress-bar">
+          <div class="project-progress-fill"></div>
+        </div>
+      </div>
       <div class="card-actions">
-        <button class="btn primary btn-sm" onclick="openProjectModal('Relm of Gods', 'Full 3D browser-based mythological battle arena game with custom 3D character models, divine combat animations, and inventory management.', 'Three.js, WebGL, Web Audio API, JavaScript', '#')"><i class="fa-solid fa-eye"></i> Details</button>
+        <a href="https://vgrand.uiapp.in/" target="_blank" rel="noopener noreferrer" class="btn primary btn-sm"><i class="fa-solid fa-gamepad"></i> Play Test Build</a>
+        <button class="btn secondary btn-sm" onclick="openProjectModal('VGrand', 'VGrand (Grand Sub-Continent) is an open-world 3D browser game featuring high-resolution Indian subcontinent topography, a 116 km eastern grand racing circuit, Mount Chiliad, real-time weather effects, dynamic coastal seas, and an accessible universal-design coastal estate and park. Drive the 2025 BMW M5 and Ninja S2R with power-slide drift, or launch the helicopter and superyacht right from your estate.', 'Three.js, WebGL 3D, React, Tailwind CSS, PWA, Interactive GPS Map, PC (WASD/Mouse) & Mobile Touch (Portrait & Landscape)', 'https://vgrand.uiapp.in/', { status: 'In Testing', badgeClass: 'testing', highlights: ['3D City · Mount Chiliad · Coastal Ocean · 116 km Grand Racing Circuit', 'Driveable 2025 BMW M5, Ninja S2R, Helicopter & Superyacht', 'Real-time weather, dynamic coastal seas, power-slide drift & universal-design coastal estate', 'Interactive Open World GPS Map [M] with Waypoints & Instant Fast Travel across landmarks', 'Full PC Controls (WASD, Mouse, Shift) & Mobile Touch Controls (Portrait & Landscape)'], enableFeedback: true })"><i class="fa-solid fa-eye"></i> Details</button>
       </div>
     </div>
 
@@ -786,8 +796,15 @@
 <div id="projectModal" class="modal-backdrop" onclick="if(event.target===this)closeProjectModal()">
   <div class="modal-content">
     <button class="modal-close" onclick="closeProjectModal()" aria-label="Close modal">&times;</button>
-    <h2 id="modalTitle" style="color: var(--primary-purple); margin-bottom: 1rem;">Project Name</h2>
-    <p id="modalDesc" style="color: var(--text-primary); margin-bottom: 1.5rem; line-height: 1.7;"></p>
+    <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.85rem;">
+      <h2 id="modalTitle" style="color: var(--primary-purple); margin: 0;">Project Name</h2>
+      <span id="modalStatusBadge" class="status testing" style="display: none; margin-bottom: 0;"></span>
+    </div>
+    <p id="modalDesc" style="color: var(--text-primary); margin-bottom: 1.25rem; line-height: 1.7;"></p>
+    <div id="modalHighlightsWrap" style="display: none; margin-bottom: 1.25rem;">
+      <h4 style="color: var(--accent-green); margin-bottom: 0.6rem;"><i class="fa-solid fa-sparkles"></i> Key Features &amp; World Highlights:</h4>
+      <ul id="modalHighlightsList" class="modal-highlights"></ul>
+    </div>
     <div style="margin-bottom: 1.5rem;">
       <h4 style="color: var(--accent-green); margin-bottom: 0.5rem;">Tech Stack:</h4>
       <p id="modalTech" style="color: var(--text-secondary);"></p>
@@ -796,6 +813,30 @@
       <a id="modalVisitLink" href="#" target="_blank" rel="noopener noreferrer" class="btn primary btn-sm" style="display: none;"><i class="fa-solid fa-arrow-up-right-from-square"></i> Visit Live Website</a>
       <a href="/request/" class="btn secondary btn-sm"><i class="fa-solid fa-wand-magic-sparkles"></i> Request Similar Project</a>
       <button class="btn secondary btn-sm" onclick="closeProjectModal()">Close</button>
+    </div>
+
+    <!-- Project Testing Feedback Message Box (Connected to Admin Panel Project Notifications) -->
+    <div id="modalFeedbackSection" class="project-feedback-box" style="display: none;">
+      <h4><i class="fa-solid fa-comment-dots"></i> Send Testing Feedback for <span id="feedbackProjectLabel">VGrand</span></h4>
+      <p class="feedback-sub">Found a bug, lag, or have an idea? Your message goes straight to the MayankZen Admin Panel Project Notifications.</p>
+      <form id="projectFeedbackForm" onsubmit="handleProjectFeedbackSubmit(event)">
+        <div class="project-feedback-grid">
+          <input type="text" id="feedbackSenderName" maxlength="128" placeholder="Your Name (optional)">
+          <input type="email" id="feedbackSenderEmail" maxlength="256" placeholder="Your Email (optional)">
+        </div>
+        <select id="feedbackCategory" aria-label="Feedback Category">
+          <option value="Gameplay Feedback">Gameplay Feedback</option>
+          <option value="Bug Report">Bug Report</option>
+          <option value="Performance / Lag">Performance / Lag</option>
+          <option value="Feature Suggestion">Feature Suggestion</option>
+        </select>
+        <textarea id="feedbackMessage" maxlength="2000" required placeholder="Write your feedback, bug report, or suggestions about VGrand..." oninput="updateFeedbackCharCount()"></textarea>
+        <div class="project-feedback-footer">
+          <span class="feedback-char-count"><span id="feedbackCharCount">0</span> / 2000</span>
+          <button type="submit" id="feedbackSubmitBtn" class="btn primary btn-sm"><i class="fa-solid fa-paper-plane"></i> Send Feedback</button>
+        </div>
+        <div id="feedbackStatusMsg" class="feedback-status-msg" role="status" aria-live="polite"></div>
+      </form>
     </div>
   </div>
 </div>
@@ -827,24 +868,166 @@
 <script type="module" src="script.js"></script>
 <script>
   // Project Modal Handlers
-  window.openProjectModal = function(title, desc, tech, link) {
+  let currentModalProject = { name: '', url: '' };
+
+  window.updateFeedbackCharCount = function() {
+    const textarea = document.getElementById('feedbackMessage');
+    const counter = document.getElementById('feedbackCharCount');
+    if (textarea && counter) {
+      counter.textContent = String(textarea.value.length);
+    }
+  };
+
+  window.openProjectModal = function(title, desc, tech, link, options = {}) {
+    currentModalProject = { name: title || 'Project', url: (link && link !== '#') ? link : '' };
     document.getElementById('modalTitle').textContent = title;
     document.getElementById('modalDesc').textContent = desc;
     document.getElementById('modalTech').textContent = tech;
+
+    // Optional Progress / Status Badge
+    const statusBadge = document.getElementById('modalStatusBadge');
+    if (statusBadge) {
+      if (options && options.status) {
+        statusBadge.className = 'status ' + (options.badgeClass || 'testing');
+        statusBadge.innerHTML = `<i class="fa-solid fa-flask"></i> ${options.status}`;
+        statusBadge.style.display = 'inline-flex';
+      } else {
+        statusBadge.style.display = 'none';
+      }
+    }
+
+    // Optional Highlights List
+    const highlightsWrap = document.getElementById('modalHighlightsWrap');
+    const highlightsList = document.getElementById('modalHighlightsList');
+    if (highlightsWrap && highlightsList) {
+      if (options && Array.isArray(options.highlights) && options.highlights.length > 0) {
+        highlightsList.innerHTML = '';
+        options.highlights.forEach(item => {
+          const li = document.createElement('li');
+          const icon = document.createElement('i');
+          icon.className = 'fa-solid fa-circle-check';
+          const span = document.createElement('span');
+          span.textContent = item;
+          li.appendChild(icon);
+          li.appendChild(span);
+          highlightsList.appendChild(li);
+        });
+        highlightsWrap.style.display = 'block';
+      } else {
+        highlightsWrap.style.display = 'none';
+        highlightsList.innerHTML = '';
+      }
+    }
+
+    // Live link button
     const visitLink = document.getElementById('modalVisitLink');
     if (visitLink) {
       if (link && link !== '#' && link !== '') {
         visitLink.href = link;
+        visitLink.innerHTML = options && options.status === 'In Testing'
+          ? '<i class="fa-solid fa-gamepad"></i> Launch VGrand Test Build'
+          : '<i class="fa-solid fa-arrow-up-right-from-square"></i> Visit Live Website';
         visitLink.style.display = 'inline-flex';
       } else {
         visitLink.style.display = 'none';
       }
     }
+
+    // Project Feedback Message Box
+    const feedbackSection = document.getElementById('modalFeedbackSection');
+    const feedbackLabel = document.getElementById('feedbackProjectLabel');
+    const feedbackStatus = document.getElementById('feedbackStatusMsg');
+    if (feedbackSection) {
+      if (options && options.enableFeedback) {
+        feedbackSection.style.display = 'block';
+        if (feedbackLabel) feedbackLabel.textContent = title;
+        if (feedbackStatus) {
+          feedbackStatus.className = 'feedback-status-msg';
+          feedbackStatus.textContent = '';
+        }
+        const form = document.getElementById('projectFeedbackForm');
+        if (form) form.reset();
+        updateFeedbackCharCount();
+        if (window.prefillProjectFeedbackUser) {
+          window.prefillProjectFeedbackUser();
+        }
+      } else {
+        feedbackSection.style.display = 'none';
+      }
+    }
+
     document.getElementById('projectModal').classList.add('open');
   };
 
   window.closeProjectModal = function() {
     document.getElementById('projectModal').classList.remove('open');
+  };
+
+  window.handleProjectFeedbackSubmit = async function(event) {
+    event.preventDefault();
+    const nameEl = document.getElementById('feedbackSenderName');
+    const emailEl = document.getElementById('feedbackSenderEmail');
+    const categoryEl = document.getElementById('feedbackCategory');
+    const msgEl = document.getElementById('feedbackMessage');
+    const submitBtn = document.getElementById('feedbackSubmitBtn');
+    const statusEl = document.getElementById('feedbackStatusMsg');
+
+    const message = (msgEl?.value || '').trim();
+    if (!message) {
+      if (statusEl) {
+        statusEl.className = 'feedback-status-msg error';
+        statusEl.textContent = 'Please enter your feedback message before sending.';
+      }
+      return;
+    }
+
+    const payload = {
+      projectName: currentModalProject.name || 'VGrand',
+      projectUrl: currentModalProject.url || 'https://vgrand.uiapp.in/',
+      senderName: (nameEl?.value || '').trim() || 'Guest Tester',
+      senderEmail: (emailEl?.value || '').trim(),
+      category: categoryEl?.value || 'Gameplay Feedback',
+      message
+    };
+
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending...';
+    }
+    if (statusEl) {
+      statusEl.className = 'feedback-status-msg';
+      statusEl.textContent = '';
+    }
+
+    try {
+      if (typeof window.submitProjectFeedback === 'function') {
+        await window.submitProjectFeedback(payload);
+      } else {
+        const res = await fetch('/api/db/project-notifications', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error('Failed to send feedback');
+      }
+
+      if (msgEl) msgEl.value = '';
+      updateFeedbackCharCount();
+      if (statusEl) {
+        statusEl.className = 'feedback-status-msg success';
+        statusEl.innerHTML = '<i class="fa-solid fa-circle-check"></i> Feedback received! Sent directly to the MayankZen Admin Panel.';
+      }
+    } catch (err) {
+      if (statusEl) {
+        statusEl.className = 'feedback-status-msg error';
+        statusEl.textContent = err?.message || 'Could not send feedback right now. Please try again.';
+      }
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> Send Feedback';
+      }
+    }
   };
 
   // FAQ Accordion
