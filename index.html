@@ -557,12 +557,12 @@
 
     <!-- 5: Vellen -->
     <div class="card" data-category="web">
-      <span class="status live"><i class="fa-solid fa-bolt"></i> Live</span>
+      <span class="status working"><i class="fa-solid fa-code-branch"></i> In Progress</span>
       <h3>Vellen</h3>
       <p>Modern luxury clothing brand platform featuring curated fashion collections, seamless checkout, lookbooks, and order management.</p>
       <div class="card-actions">
         <a href="https://vellen.lovable.app" target="_blank" rel="noopener noreferrer" class="btn primary btn-sm"><i class="fa-solid fa-arrow-up-right-from-square"></i> Visit Website</a>
-        <button class="btn secondary btn-sm" onclick="openProjectModal('Vellen', 'Modern luxury clothing brand platform featuring curated fashion collections, seamless checkout, interactive lookbooks, and customer order management.', 'HTML5, CSS3, JavaScript, Firebase Firestore', 'https://vellen.lovable.app')"><i class="fa-solid fa-eye"></i> Details</button>
+        <button class="btn secondary btn-sm" onclick="openProjectModal('Vellen', 'Modern luxury clothing brand platform featuring curated fashion collections, seamless checkout, interactive lookbooks, and customer order management.', 'HTML5, CSS3, JavaScript, Firebase Firestore', 'https://vellen.lovable.app', { status: 'In Progress', badgeClass: 'working', statusIcon: 'fa-solid fa-code-branch' })"><i class="fa-solid fa-eye"></i> Details</button>
       </div>
     </div>
 
@@ -888,8 +888,9 @@
     const statusBadge = document.getElementById('modalStatusBadge');
     if (statusBadge) {
       if (options && options.status) {
+        const iconClass = options.statusIcon || 'fa-solid fa-flask';
         statusBadge.className = 'status ' + (options.badgeClass || 'testing');
-        statusBadge.innerHTML = `<i class="fa-solid fa-flask"></i> ${options.status}`;
+        statusBadge.innerHTML = `<i class="${iconClass}"></i> ${options.status}`;
         statusBadge.style.display = 'inline-flex';
       } else {
         statusBadge.style.display = 'none';
